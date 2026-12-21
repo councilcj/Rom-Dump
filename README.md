@@ -11,14 +11,24 @@ Material 3 Expressive (`material3:1.5.0-alpha18`), dynamic color (Material You) 
   `I KNOW THIS INFORMATION IS PRIVATE AND PERSONAL, EXPOSE AND DUMP ANYWAYS` exactly.
   Turning PII off is instant; turning it on again needs the phrase again. The Network categories
   (IP/MAC/SSID data) are locked behind the same gate.
-- **Dump** button sits bottom-left and streams a live log with `[n/N]` progress.
+- **Dump** button sits bottom-left and streams a live log with `[n/N]` progress, elapsed time and a
+  time estimate (learned from your previous run). While a dump runs the button becomes **Cancel**;
+  cancelling kills running root commands and (optionally) still writes a `_partial` ZIP.
+- **Fast:** release/R8 build, a pool of persistent root shells instead of one `su` per command, and
+  categories plus the per-service dumpsys calls run in parallel (see Settings).
+- **Fallbacks:** if a command fails or returns nothing, alternatives are tried automatically: other tools
+  (`cmd`, `toybox`, `/system/bin/...`), other file/partition locations (by-name paths, OEM `my_*`/`mi_ext`
+  partitions, vintf manifests, settings XML), and `find`-based discovery. Fallbacks used are listed in `00_INDEX.txt`.
+- **Settings:** parallel shells, timeouts, fallbacks on/off, partial ZIP on cancel, ZIP compression,
+  auto-share, keep-screen-on, theme and dynamic color, delete saved dumps.
 - Output goes to `Android/data/com.romdev.infodumper/files/Documents/ROMInfoDump/` and can be
   shared (FileProvider) or saved anywhere with the system file picker.
 
 ## Build
 
-CI builds on every push to `main` (see `.github/workflows/build.yml`) and publishes the debug APK as a
-GitHub Release. Locally: open in Android Studio, or `gradle assembleDebug` (Gradle 8.11.1, JDK 17).
+CI builds a **release-signed, R8-minified** APK on every push to `main` (see `.github/workflows/build.yml`)
+and publishes it as a GitHub Release. The signing key lives in the repo's Actions secrets
+(`KEYSTORE_B64`, `KEYSTORE_PASSWORD`), so every build is signed with the same key and updates install over each other. Locally: open in Android Studio, or `gradle assembleDebug` (Gradle 8.11.1, JDK 17).
 
 ## ZIP layout
 
@@ -38,7 +48,8 @@ ROMInfoDump_<device>_<build id + incremental>_<timestamp>.zip
 
 ## Notes
 
-- Root commands run through a small built-in `su -c` runner (with per-command timeouts), not libsu.
+- Root commands run through a built-in runner (persistent `su` shells with per-command timeouts, one-shot
+  `su -c` as automatic fallback), not libsu. All fallback commands are read-only.
 - Serial/IMEI/MAC values are redacted from `getprop`, `/proc/cmdline` etc. in the non-PII files.
 - Identity/network dumpsys services (account, wifi, location, clipboard, notification, ...) are skipped
   unless PII is on; then they go to `07_pii/dumpsys_pii/`.
