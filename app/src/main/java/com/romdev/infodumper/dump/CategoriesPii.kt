@@ -58,14 +58,32 @@ internal val piiCategories: List<DumpCategory> = listOf(
         writeText("07_pii/device_ids.txt", sb.toString())
         sections(
             "07_pii/device_ids.txt",
-            Item("settings get secure android_id", "settings get secure android_id", optional = true),
-            Item("serial properties", "getprop | grep -iE 'serial'", optional = true),
-            Item("Google advertising ID (GMS adid_settings.xml)", "cat /data/data/com.google.android.gms/shared_prefs/adid_settings.xml", optional = true),
+            fb(
+                "android_id (root)", "settings get secure android_id", "cmd settings get secure android_id",
+                "content query --uri content://settings/secure --where \"name='android_id'\"",
+                "grep -o 'name=\"android_id\"[^/]*' /data/system/users/0/settings_secure.xml"
+            ),
+            fb("serial properties", "getprop | grep -iE 'serial'", "cat /proc/cpuinfo | grep -i serial"),
+            fb(
+                "serial number (hardware / device-tree)",
+                "cat /sys/devices/soc0/serial_number", "cat /proc/device-tree/serial-number", "cat /sys/firmware/devicetree/base/serial-number",
+                "cat /sys/class/android_usb/android0/iSerial", "getprop ro.serialno"
+            ),
+            fb(
+                "Google advertising ID (GMS adid_settings.xml)",
+                "cat /data/data/com.google.android.gms/shared_prefs/adid_settings.xml",
+                "cat /data/user/0/com.google.android.gms/shared_prefs/adid_settings.xml",
+                "cat /data_mirror/data_ce/null/0/com.google.android.gms/shared_prefs/adid_settings.xml"
+            ),
             reset = false
         )
         sections(
             "07_pii/identifier_props.txt",
-            Item("identifier-like properties (unredacted)", "getprop | grep -iE 'serial|imei|meid|iccid|imsi|macaddr|macaddress|btaddr|bdaddr'", optional = true)
+            fb(
+                "identifier-like properties (unredacted)",
+                "getprop | grep -iE 'serial|imei|meid|iccid|imsi|macaddr|macaddress|btaddr|bdaddr'",
+                "/system/bin/getprop | grep -iE 'serial|imei|meid|iccid|imsi|mac'"
+            )
         )
     },
     cat(
@@ -92,9 +110,12 @@ internal val piiCategories: List<DumpCategory> = listOf(
         writeText("07_pii/sim_info.txt", sb.toString())
         sections(
             "07_pii/sim_info.txt",
-            Item("dumpsys isub", "dumpsys isub", optional = true),
-            Item("telephony siminfo provider", "content query --uri content://telephony/siminfo", optional = true),
-            Item("SIM properties", "getprop | grep -E 'gsm\\.(sim|operator)|persist\\.radio|ril\\.'", optional = true),
+            fb("dumpsys isub", "dumpsys isub", "dumpsys telephony.registry | grep -iE 'sub|iccid|slot'"),
+            fb(
+                "telephony siminfo provider", "content query --uri content://telephony/siminfo",
+                "content query --uri content://telephony/siminfo/subId", "content query --uri content://telephony/carriers/preferapn"
+            ),
+            fb("SIM properties", "getprop | grep -E 'gsm\\.(sim|operator)|persist\\.radio|ril\\.'", "getprop | grep -iE 'sim|operator'"),
             reset = false
         )
     },
@@ -106,18 +127,24 @@ internal val piiCategories: List<DumpCategory> = listOf(
     ) {
         sections(
             "07_pii/mac_addresses.txt",
-            Item("interface addresses", "for n in /sys/class/net/*; do echo \"\$(basename \$n) \$(cat \$n/address 2>/dev/null)\"; done"),
-            Item("ip link", "ip link"),
-            Item("bluetooth_address setting", "settings get secure bluetooth_address", optional = true),
-            Item("bluetooth hci", "for n in /sys/class/bluetooth/*; do echo \"\$n: \$(cat \$n/address 2>/dev/null)\"; done", optional = true)
+            fb(
+                "interface addresses", "for n in /sys/class/net/*; do echo \"\$(basename \$n) \$(cat \$n/address 2>/dev/null)\"; done",
+                "ip link", "ifconfig -a", "cat /proc/net/arp", optional = false
+            ),
+            fb("ip link", "ip link", "ip -o link", "ifconfig -a"),
+            fb("bluetooth_address setting", "settings get secure bluetooth_address", "cmd settings get secure bluetooth_address"),
+            fb(
+                "bluetooth hci", "for n in /sys/class/bluetooth/*; do echo \"\$n: \$(cat \$n/address 2>/dev/null)\"; done",
+                "cat /sys/class/bluetooth/hci0/address", "getprop | grep -iE 'bdaddr|btaddr|bt.*mac'"
+            )
         )
         sections(
             "07_pii/hw_serials.txt",
-            Item("SoC serial", "cat /sys/devices/soc0/serial_number", optional = true),
-            Item("USB gadget serial", "cat /sys/class/android_usb/android0/iSerial /sys/devices/virtual/android_usb/android0/iSerial 2>&1", optional = true),
-            Item("cpuinfo serial", "grep -i serial /proc/cpuinfo", optional = true),
-            Item("storage serials", "cat /sys/block/mmcblk0/device/serial /sys/block/sda/device/serial 2>&1", optional = true),
-            Item("serial properties", "getprop | grep -iE 'serialno|serialnumber'", optional = true)
+            fb("SoC serial", "cat /sys/devices/soc0/serial_number", "cat /sys/devices/system/soc/soc0/serial_number", "cat /proc/device-tree/serial-number", "cat /sys/firmware/devicetree/base/serial-number"),
+            fb("USB gadget serial", "cat /sys/class/android_usb/android0/iSerial /sys/devices/virtual/android_usb/android0/iSerial 2>&1", "cat /config/usb_gadget/g1/strings/0x409/serialnumber", "cat /sys/class/udc/*/device/serial"),
+            fb("cpuinfo serial", "grep -i serial /proc/cpuinfo", "cat /proc/cpuinfo | grep -iE 'serial|hardware'"),
+            fb("storage serials", "cat /sys/block/mmcblk0/device/serial /sys/block/sda/device/serial 2>&1", "cat /sys/block/sd*/device/serial /sys/block/mmcblk*/device/serial /sys/block/nvme*/device/serial 2>&1"),
+            fb("serial properties", "getprop | grep -iE 'serialno|serialnumber'", "getprop ro.serialno; getprop ro.boot.serialno; getprop ro.vendor.serialno")
         )
     },
     cat(
@@ -136,11 +163,15 @@ internal val piiCategories: List<DumpCategory> = listOf(
         }
         sb.appendLine()
         writeText("07_pii/accounts.txt", sb.toString())
-        sections("07_pii/accounts.txt", Item("dumpsys account", "dumpsys account", optional = true), reset = false)
+        sections(
+            "07_pii/accounts.txt",
+            fb("dumpsys account", "dumpsys account", "cmd account list", "ls -l /data/system_ce/0 /data/system_de/0 2>&1"),
+            reset = false
+        )
         sections(
             "07_pii/app_data_markers.txt",
-            Item("/data/user/0 (apps with user data)", "ls -l /data/user/0", optional = true),
-            Item("/data/user", "ls -l /data/user", optional = true)
+            fb("/data/user/0 (apps with user data)", "ls -l /data/user/0", "ls -l /data/data", "ls -l /data/user_de/0", "ls -l /data_mirror/data_ce/null/0"),
+            fb("/data/user", "ls -l /data/user", "ls -l /data/user_de", "ls /data")
         )
     },
     cat(
@@ -175,8 +206,8 @@ internal val piiCategories: List<DumpCategory> = listOf(
         writeText("07_pii/location.txt", sb.toString())
         sections(
             "07_pii/location.txt",
-            Item("location settings", "settings list secure | grep -i location", optional = true),
-            Item("dumpsys location", "dumpsys location", optional = true, timeoutSec = 90),
+            fb("location settings", "settings list secure | grep -i location", "cmd settings list secure | grep -i location", "grep -i location /data/system/users/0/settings_secure.xml"),
+            fb("dumpsys location", "dumpsys location", "cmd location is-location-enabled", timeoutSec = 90),
             reset = false
         )
     },
@@ -186,6 +217,14 @@ internal val piiCategories: List<DumpCategory> = listOf(
         "Reads: settings list secure (can include android_id, bluetooth address, accessibility/IME choices, location state).",
         pii = true, piiNote = "Secure settings can hold identifiers and personal configuration."
     ) {
-        sections("07_pii/settings_secure.txt", Item("settings list secure", "settings list secure"))
+        sections(
+            "07_pii/settings_secure.txt",
+            fb(
+                "settings list secure", "settings list secure", "cmd settings list secure",
+                "content query --uri content://settings/secure",
+                "abx2xml /data/system/users/0/settings_secure.xml - 2>/dev/null || cat /data/system/users/0/settings_secure.xml",
+                optional = false
+            )
+        )
     }
 )

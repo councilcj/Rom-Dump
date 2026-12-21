@@ -8,25 +8,28 @@ internal val networkCategories: List<DumpCategory> = listOf(
     cat(
         "net_interfaces", Section.NETWORK, "Interfaces, routes & DNS",
         "Network interfaces, addresses, routing tables, rules, neighbours and DNS configuration.",
-        "Reads: ip addr / link / route / rule / neigh, ifconfig, /proc/net/dev, DNS/DHCP properties, dumpsys dnsresolver.",
+        "Reads: ip addr / link / route / rule / neigh (with ifconfig and /proc/net fallbacks), DNS/DHCP properties, dumpsys dnsresolver.",
         pii = true, piiNote = "Contains IP addresses, MAC addresses and the MACs/IPs of other devices on your LAN."
     ) {
         sections(
             "03_network/interfaces.txt",
-            Item("ip addr", "ip addr"), Item("ip -s link", "ip -s link"),
-            Item("ifconfig -a", "ifconfig -a", optional = true), Item("/proc/net/dev", "cat /proc/net/dev")
+            fb("ip addr", "ip addr", "ip -o addr", "ifconfig -a", "toybox ifconfig -a", "for n in /sys/class/net/*; do echo \"\$(basename \$n) \$(cat \$n/address) \$(cat \$n/operstate)\"; done", optional = false),
+            fb("ip -s link", "ip -s link", "ip link", "cat /proc/net/dev", optional = false),
+            fb("ifconfig -a", "ifconfig -a", "toybox ifconfig -a", "/system/bin/ifconfig -a"),
+            fb("/proc/net/dev", "cat /proc/net/dev", optional = false)
         )
         sections(
             "03_network/routes.txt",
-            Item("ip route (all tables)", "ip route show table all"),
-            Item("ip -6 route (all tables)", "ip -6 route show table all", optional = true),
-            Item("ip rule", "ip rule show"), Item("ip neigh", "ip neigh show", optional = true)
+            fb("ip route (all tables)", "ip route show table all", "ip route", "route -n", "cat /proc/net/route", optional = false),
+            fb("ip -6 route (all tables)", "ip -6 route show table all", "ip -6 route", "cat /proc/net/ipv6_route"),
+            fb("ip rule", "ip rule show", "ip rule", "ip -6 rule show"),
+            fb("neighbours", "ip neigh show", "ip neighbor", "cat /proc/net/arp")
         )
         sections(
             "03_network/dns.txt",
-            Item("DNS / DHCP properties", "getprop | grep -iE 'dns|dhcp'", optional = true),
-            Item("dumpsys dnsresolver", "dumpsys dnsresolver", optional = true),
-            Item("/etc/resolv.conf", "cat /etc/resolv.conf", optional = true)
+            fb("DNS / DHCP properties", "getprop | grep -iE 'dns|dhcp'", "getprop | grep net\\."),
+            fb("dumpsys dnsresolver", "dumpsys dnsresolver", "ndc resolver dump", "cmd connectivity dump"),
+            fb("resolv.conf", "cat /etc/resolv.conf", "cat /system/etc/resolv.conf", "cat /data/misc/net/rt_tables")
         )
     },
     cat(
@@ -37,9 +40,9 @@ internal val networkCategories: List<DumpCategory> = listOf(
     ) {
         sections(
             "03_network/wifi.txt",
-            Item("dumpsys wifi", "dumpsys wifi", timeoutSec = 90),
-            Item("wlan interfaces", "ip link show 2>&1 | grep -iA1 wlan", optional = true),
-            Item("Wi-Fi properties", "getprop | grep -iE 'wifi|wlan'", optional = true)
+            fb("dumpsys wifi", "dumpsys wifi", "cmd wifi status", "dumpsys wifiscanner", timeoutSec = 90, optional = false),
+            fb("wlan interfaces", "ip link show 2>&1 | grep -iA1 wlan", "cat /sys/class/net/wlan0/address /sys/class/net/wlan0/operstate", "ifconfig wlan0"),
+            fb("Wi-Fi properties", "getprop | grep -iE 'wifi|wlan'", "getprop | grep -i wcnss")
         )
     },
     cat(
@@ -64,9 +67,9 @@ internal val networkCategories: List<DumpCategory> = listOf(
         writeText("03_network/bluetooth.txt", sb.toString())
         sections(
             "03_network/bluetooth.txt",
-            Item("dumpsys bluetooth_manager", "dumpsys bluetooth_manager", optional = true, timeoutSec = 90),
-            Item("bluetooth_address setting", "settings get secure bluetooth_address", optional = true),
-            Item("bluetooth properties", "getprop | grep -i bluetooth", optional = true),
+            fb("dumpsys bluetooth_manager", "dumpsys bluetooth_manager", "dumpsys bluetooth", "cmd bluetooth_manager get-state", timeoutSec = 90),
+            fb("bluetooth_address setting", "settings get secure bluetooth_address", "cat /sys/class/bluetooth/hci0/address"),
+            fb("bluetooth properties", "getprop | grep -i bluetooth", "getprop | grep -iE 'bt\\.|btfm'"),
             reset = false
         )
     },
@@ -86,8 +89,12 @@ internal val networkCategories: List<DumpCategory> = listOf(
         writeText("03_network/telephony.txt", sb.toString())
         sections(
             "03_network/telephony.txt",
-            Item("dumpsys telephony.registry", "dumpsys telephony.registry", optional = true),
-            Item("radio / RIL properties", "getprop | $REDACT_PROPS | grep -E '^\\[(gsm|ril|persist\\.radio|persist\\.vendor\\.radio|vendor\\.ril|ro\\.telephony)'", optional = true),
+            fb("dumpsys telephony.registry", "dumpsys telephony.registry", "dumpsys phone", "dumpsys telephony_ims"),
+            fb(
+                "radio / RIL properties",
+                "getprop | $REDACT_PROPS | grep -E '^\\[(gsm|ril|persist\\.radio|persist\\.vendor\\.radio|vendor\\.ril|ro\\.telephony)'",
+                "getprop | $REDACT_PROPS | grep -iE 'gsm|radio|ril|telephony'"
+            ),
             reset = false
         )
     },
@@ -99,16 +106,15 @@ internal val networkCategories: List<DumpCategory> = listOf(
     ) {
         sections(
             "03_network/netstat.txt",
-            Item("netstat -tulnp", "netstat -tulnp", optional = true),
-            Item("ss -tulnp", "ss -tulnp", optional = true),
-            Item("/proc/net/tcp", "cat /proc/net/tcp /proc/net/tcp6"),
-            Item("/proc/net/udp", "cat /proc/net/udp /proc/net/udp6")
+            fb("listening sockets", "netstat -tulnp", "netstat -tuln", "toybox netstat -tuln", "ss -tulnp", "ss -tuln", optional = false),
+            fb("/proc/net/tcp", "cat /proc/net/tcp /proc/net/tcp6", optional = false),
+            fb("/proc/net/udp", "cat /proc/net/udp /proc/net/udp6", optional = false)
         )
         sections(
             "03_network/vpn.txt",
-            Item("VPN info (dumpsys connectivity)", "dumpsys connectivity | grep -i -B2 -A8 vpn", optional = true, timeoutSec = 90),
-            Item("tun interfaces", "ip link show type tun 2>&1", optional = true),
-            Item("always-on VPN setting", "settings get secure always_on_vpn_app", optional = true)
+            fb("VPN info (dumpsys connectivity)", "dumpsys connectivity | grep -i -B2 -A8 vpn", "dumpsys vpn_management", "cmd connectivity dump | grep -i -A8 vpn", timeoutSec = 90),
+            fb("tun interfaces", "ip link show type tun 2>&1", "ls /sys/class/net | grep -iE 'tun|ppp|wg'"),
+            fb("always-on VPN setting", "settings get secure always_on_vpn_app", "settings get global always_on_vpn_app")
         )
     }
 )

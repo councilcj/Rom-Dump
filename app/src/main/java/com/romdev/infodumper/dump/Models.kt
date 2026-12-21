@@ -29,11 +29,22 @@ data class DumpResult(
     val zipFile: File?,
     val failures: List<Failure>,
     val fileCount: Int,
-    val error: String? = null
+    val error: String? = null,
+    val cancelled: Boolean = false,
+    val fallbacksUsed: Int = 0,
+    val elapsedMs: Long = 0,
+    val durations: Map<String, Long> = emptyMap()
 )
 
 sealed interface DumpEvent {
     data class Log(val text: String, val level: LogLevel = LogLevel.INFO) : DumpEvent
-    data class Progress(val step: Int, val total: Int, val label: String) : DumpEvent
+    data class Progress(
+        val completed: Int,
+        val total: Int,
+        val fraction: Float,
+        val etaSec: Int,       // -1 = still estimating
+        val elapsedSec: Int,
+        val running: List<String>
+    ) : DumpEvent
     data class Done(val result: DumpResult) : DumpEvent
 }

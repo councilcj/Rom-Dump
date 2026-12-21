@@ -16,9 +16,23 @@ android {
         versionName = "1.0.0"
     }
 
+    val ksPath: String? = System.getenv("KEYSTORE_PATH")
+    signingConfigs {
+        create("release") {
+            if (ksPath != null && File(ksPath).exists()) {
+                storeFile = File(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = "romdumper"
+                keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // CI signs with the stored release key; local builds without it fall back to the debug key.
+            signingConfig = if (ksPath != null && File(ksPath).exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

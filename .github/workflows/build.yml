@@ -18,28 +18,38 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          echo "ANDROID_HOME=$ANDROID_HOME"
           SDKM=$(ls $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -n1)
           yes | $SDKM --licenses > /dev/null 2>&1 || true
-          $SDKM "platforms;android-36" "build-tools;36.0.0" 2>&1 | tee sdk.log
+          $SDKM "platforms;android-36" "build-tools;36.0.0" 2>&1 | tail -n 3 | tee sdk.log
+      - name: Decode signing key
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.11.1
-      - name: Build debug APK
+      - name: Build release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee build.log
+          gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log
       - uses: actions/upload-artifact@v4
         with:
-          name: ROM-Info-Dumper-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: ROM-Info-Dumper-release
+          path: app/build/outputs/apk/release/*.apk
       - name: Publish APK as a GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "ROM-Info-Dumper-${TAG}.apk"
-          gh release create "$TAG" "ROM-Info-Dumper-${TAG}.apk" --title "ROM Info Dumper ${TAG}" --notes "Debug-signed build of ${GITHUB_SHA::7}" --latest
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n1)
+          cp "$APK" "ROM-Info-Dumper-${TAG}.apk"
+          gh release create "$TAG" "ROM-Info-Dumper-${TAG}.apk" --title "ROM Info Dumper ${TAG}" --notes "Release-signed, R8-minified build of ${GITHUB_SHA::7}" --latest
       - name: Publish build log to ci-logs branch
         if: always()
         run: |

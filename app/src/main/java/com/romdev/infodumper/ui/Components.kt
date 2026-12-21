@@ -282,12 +282,18 @@ fun LogPanel(state: DumpUiState, onShare: () -> Unit, onSave: () -> Unit, onHide
             if (r != null) {
                 if (r.zipFile != null) {
                     Text("Saved: ${r.zipFile.absolutePath}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                    Text("${r.fileCount} files, ${r.failures.size} problem(s) logged in 99_failures.txt", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        (if (r.cancelled) "Cancelled (partial). " else "") + "${r.fileCount} files, ${r.failures.size} problem(s) in 99_failures.txt, ${r.fallbacksUsed} fallback(s) used, took ${r.elapsedMs / 60000}:${"%02d".format((r.elapsedMs / 1000) % 60)}",
+                        style = MaterialTheme.typography.labelMedium
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = onShare) { Icon(Icons.Rounded.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share") }
                         FilledTonalButton(onClick = onSave) { Icon(Icons.Rounded.Save, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Save as...") }
                         TextButton(onClick = onHide) { Text("Hide log") }
                     }
+                } else if (r.cancelled) {
+                    Text("Cancelled. Nothing was saved (partial ZIPs are turned off in Settings).", style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = onHide) { Text("Hide log") }
                 } else {
                     Text("Export failed: ${r.error}", color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = onHide) { Text("Hide log") }

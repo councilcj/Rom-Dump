@@ -34,13 +34,18 @@ private val FallbackDark = darkColorScheme(
     background = Color(0xFF121318), surface = Color(0xFF121318)
 )
 
+/** [themeMode]: 0 = follow system, 1 = light, 2 = dark. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ROMInfoDumperTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun ROMInfoDumperTheme(themeMode: Int = 0, dynamicColor: Boolean = true, content: @Composable () -> Unit) {
+    val dark = when (themeMode) {
+        1 -> false
+        2 -> true
+        else -> isSystemInDarkTheme()
+    }
     val ctx = LocalContext.current
     val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         dark -> FallbackDark
         else -> FallbackLight

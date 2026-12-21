@@ -26,8 +26,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -42,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +67,8 @@ import com.romdev.infodumper.dump.Categories
 import com.romdev.infodumper.dump.Section
 import kotlinx.coroutines.launch
 
+private fun fmtTime(sec: Int): String = "%d:%02d".format(sec / 60, sec % 60)
+
 private fun piiPermissions(): List<String> = buildList {
     add(Manifest.permission.READ_PHONE_STATE)
     add(Manifest.permission.READ_PHONE_NUMBERS)
@@ -71,7 +77,7 @@ private fun piiPermissions(): List<String> = buildList {
 }
 
 @Composable
-fun MainScreen(vm: MainViewModel) {
+fun MainScreen(vm: MainViewModel, onOpenSettings: () -> Unit) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -79,13 +85,15 @@ fun MainScreen(vm: MainViewModel) {
     val piiEnabled by vm.piiEnabled.collectAsStateWithLifecycle()
     val root by vm.root.collectAsStateWithLifecycle()
     val dump by vm.dump.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val shareReq by vm.shareRequest.collectAsStateWithLifecycle()
 
     var showPiiDialog by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showRootDialog by remember { mutableStateOf(false) }
     var showRationale by remember { mutableStateOf(false) }
 
-    SideEffect { view.keepScreenOn = dump.running }
+    SideEffect { view.keepScreenOn = dump.running && settings.keepScreenOn }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.startDump() }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -108,8 +116,7 @@ fun MainScreen(vm: MainViewModel) {
         }
     }
 
-    fun share() {
-        val f = dump.result?.zipFile ?: return
+    fun shareFile(f: java.io.File) {
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"
@@ -119,6 +126,14 @@ fun MainScreen(vm: MainViewModel) {
         ctx.startActivity(Intent.createChooser(send, "Share ROM info dump").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    fun share() {
+        dump.result?.zipFile?.let { shareFile(it) }
+    }
+
+    LaunchedEffect(shareReq) {
+        shareReq?.let { shareFile(it); vm.shareConsumed() }
+    }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
@@ -126,6 +141,7 @@ fun MainScreen(vm: MainViewModel) {
                 title = { Text("ROM Info Dumper", style = MaterialTheme.typography.headlineLargeEmphasized) },
                 actions = {
                     IconButton(onClick = { showInfo = true }) { Icon(Icons.Rounded.Info, "What this app collects") }
+                    IconButton(onClick = onOpenSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                 },
                 scrollBehavior = scroll
             )
@@ -146,23 +162,43 @@ fun MainScreen(vm: MainViewModel) {
                         }, onHide = vm::hideLog)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Button(
-                            onClick = ::onDump,
-                            enabled = !dump.running,
-                            shape = RoundedCornerShape(24.dp),
-                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Dump", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (dump.running) {
+                            Button(
+                                onClick = vm::cancelDump,
+                                enabled = !dump.cancelling,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                                shape = RoundedCornerShape(24.dp),
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (dump.cancelling) "Stopping..." else "Cancel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Button(
+                                onClick = ::onDump,
+                                shape = RoundedCornerShape(24.dp),
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Dump", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (dump.running) {
-                                Text("Step ${dump.step}/${dump.total}: ${dump.label}", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                LinearWavyProgressIndicator(
-                                    progress = { if (dump.total == 0) 0f else (dump.step - 1).coerceAtLeast(0).toFloat() / dump.total },
-                                    modifier = Modifier.fillMaxWidth()
+                                val eta = if (dump.etaSec < 0) "estimating..." else "~${fmtTime(dump.etaSec)} left"
+                                Text(
+                                    "${dump.completed}/${dump.total} done  |  ${fmtTime(dump.elapsedSec)} elapsed  |  $eta",
+                                    style = MaterialTheme.typography.labelMedium, maxLines = 1
                                 )
+                                LinearWavyProgressIndicator(progress = { dump.fraction }, modifier = Modifier.fillMaxWidth())
+                                if (dump.running_labels.isNotEmpty()) {
+                                    Text(
+                                        "Now: ${dump.running_labels.take(3).joinToString(", ")}",
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             } else {
                                 Text("$enabledCount categories selected", style = MaterialTheme.typography.labelLarge)
                                 Text(
